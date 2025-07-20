@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+
+# Sensitive files
+*.local
+*.secret
+
+# History files
+*_history
+.lesshst
+.viminfo
+
+# Cache and temp files
+*.cache
+*.tmp
+*.swp
+*.swo
+*~
+
+# Application specific
+.config/gh/hosts.yml
+.config/*/Cache/
+.config/*/cache/
