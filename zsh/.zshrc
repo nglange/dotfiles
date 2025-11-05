@@ -14,9 +14,10 @@ export OPENAI_API_KEY=$(security find-generic-password -a "$(whoami)" -s "openai
 export ANTHROPIC_API_KEY=$(security find-generic-password -a "$(whoami)" -s "anthropic-api-key" -w 2>/dev/null)
 export GOOGLE_API_KEY=$(security find-generic-password -a "$(whoami)" -s "google-api-key" -w 2>/dev/null)
 export XAI_API_KEY=$(security find-generic-password -a "$(whoami)" -s "xai-api-key" -w 2>/dev/null)
+export CARGO_REGISTRY_TOKEN=$(security find-generic-password -a "$(whoami)" -s "cargo-api-key" -w 2>/dev/null) 
 
 # Default editor
-export EDITOR="vim"
+export EDITOR="hx"
 export VISUAL="$EDITOR"
 
 # ----------------------------------------------------------------------------
@@ -126,9 +127,6 @@ alias pip='pip3'
 alias venv='python3 -m venv'
 alias activate='source venv/bin/activate'
 
-# Application shortcuts
-alias claude='/Users/ngl/.claude/local/claude'
-
 # ----------------------------------------------------------------------------
 # Functions
 # ----------------------------------------------------------------------------
@@ -200,4 +198,184 @@ weather() {
 # Prompt & Theme
 # ----------------------------------------------------------------------------
 
-eval "$(starship init zsh)"
+# Enable prompt substitution
+setopt PROMPT_SUBST
+
+# Nerd Font Icons
+local ICON_GIT=$'\ue0a0'
+local ICON_PYTHON=$'\ue73c'
+local ICON_HOME=$'\uf015'
+local ICON_FOLDER=$'\uf07b'
+local ICON_DOWNLOAD=$'\uf019'
+local ICON_DESKTOP=$'\uf108'
+local ICON_CODE=$'\uf121'
+local ICON_CONFIG=$'\uf013'
+local ICON_NODE=$'\ue718'
+local ICON_RUST=$'\ue7a8'
+local ICON_GO=$'\ue626'
+local ICON_RUBY=$'\ue21e'
+local ICON_SSH=$'\uf489'
+local ICON_CLOCK=$'\u23f1'
+
+# Load vcs_info for git integration
+autoload -Uz vcs_info
+autoload -Uz add-zsh-hook
+
+# Configure vcs_info for git
+zstyle ':vcs_info:*' enable git
+zstyle ':vcs_info:*' check-for-changes true
+zstyle ':vcs_info:*' stagedstr ' %F{150}✓%f'
+zstyle ':vcs_info:*' unstagedstr ' %F{167}✗%f'
+zstyle ':vcs_info:git:*' formats " %F{139}${ICON_GIT} %b%f%c%u"
+zstyle ':vcs_info:git:*' actionformats " %F{139}${ICON_GIT} %b%f|%F{167}%a%f%c%u"
+
+# Hook vcs_info to precmd
+add-zsh-hook precmd vcs_info
+
+# ----------------------------------------------------------------------------
+# Command execution time tracking
+# ----------------------------------------------------------------------------
+
+# Start time tracking
+function preexec() {
+    timer=${timer:-$SECONDS}
+}
+
+# Calculate and format execution time
+function precmd() {
+    if [ $timer ]; then
+        elapsed=$(($SECONDS - $timer))
+        unset timer
+        
+        if [ $elapsed -gt 3 ]; then  # Show if > 3 seconds
+            local human=""
+            local days=$((elapsed / 86400))
+            local hours=$(( (elapsed % 86400) / 3600 ))
+            local mins=$(( (elapsed % 3600) / 60 ))
+            local secs=$((elapsed % 60))
+            
+            if [ $days -gt 0 ]; then
+                human="${days}d ${hours}h ${mins}m"
+            elif [ $hours -gt 0 ]; then
+                human="${hours}h ${mins}m ${secs}s"
+            elif [ $mins -gt 0 ]; then
+                human="${mins}m ${secs}s"
+            else
+                human="${secs}s"
+            fi
+            
+            RPS1="%F{241}${ICON_CLOCK} ${human}%f"
+        else
+            RPS1=""
+        fi
+    fi
+}
+
+# ----------------------------------------------------------------------------
+# Directory display with smart replacements
+# ----------------------------------------------------------------------------
+
+function prompt_dir() {
+    local current_dir="${PWD/#$HOME/~}"
+    
+    # Special directory replacements with Nerd Font icons
+    case "$current_dir" in
+        "~") echo "${ICON_HOME} ~" ;;
+        "~/dotfiles"*) echo "${ICON_FOLDER} ${current_dir#~/dotfiles}" ;;
+        "~/Documents"*) echo "${ICON_FOLDER} ${current_dir#~/Documents}" ;;
+        "~/Downloads"*) echo "${ICON_DOWNLOAD} ${current_dir#~/Downloads}" ;;
+        "~/Desktop"*) echo "${ICON_DESKTOP} ${current_dir#~/Desktop}" ;;
+        "~/Projects"*) echo "${ICON_CODE} ${current_dir#~/Projects}" ;;
+        "~/Code"*) echo "${ICON_CODE} ${current_dir#~/Code}" ;;
+        "~/.config"*) echo "${ICON_CONFIG} ${current_dir#~/.config}" ;;
+        *)
+            # Truncate long paths
+            if [ ${#current_dir} -gt 40 ]; then
+                echo "…${current_dir:(-38)}"
+            else
+                echo "$current_dir"
+            fi
+            ;;
+    esac
+}
+
+# ----------------------------------------------------------------------------
+# Python virtualenv detection
+# ----------------------------------------------------------------------------
+
+function virtualenv_info() {
+    [ $VIRTUAL_ENV ] && echo " %F{222}${ICON_PYTHON} ${VIRTUAL_ENV:t}%f"
+}
+
+# ----------------------------------------------------------------------------
+# Language version detection
+# ----------------------------------------------------------------------------
+
+function language_versions() {
+    local versions=""
+    
+    # Python (not in venv)
+    if [[ -z $VIRTUAL_ENV ]] && command -v python3 &>/dev/null; then
+        if [[ -f "pyproject.toml" || -f "setup.py" || -f "requirements.txt" || -f ".python-version" ]] || (setopt nullglob; local py_files=(*.py); [[ ${#py_files[@]} -gt 0 ]]); then
+            local py_version=$(python3 --version 2>&1 | awk '{print $2}')
+            versions+=" %F{222}${ICON_PYTHON} ${py_version}%f"
+        fi
+    fi
+    
+    # Node.js
+    if command -v node &>/dev/null && [[ -f "package.json" ]]; then
+        local node_version=$(node --version | sed 's/v//')
+        versions+=" %F{150}${ICON_NODE} ${node_version}%f"
+    fi
+    
+    # Rust
+    if command -v rustc &>/dev/null && [[ -f "Cargo.toml" ]]; then
+        local rust_version=$(rustc --version | awk '{print $2}')
+        versions+=" %F{173}${ICON_RUST} ${rust_version}%f"
+    fi
+    
+    # Go
+    if command -v go &>/dev/null && [[ -f "go.mod" ]]; then
+        local go_version=$(go version | awk '{print $3}' | sed 's/go//')
+        versions+=" %F{109}${ICON_GO} ${go_version}%f"
+    fi
+    
+    # Ruby
+    if command -v ruby &>/dev/null && [[ -f "Gemfile" ]]; then
+        local ruby_version=$(ruby --version | awk '{print $2}')
+        versions+=" %F{167}${ICON_RUBY} ${ruby_version}%f"
+    fi
+    
+    echo "$versions"
+}
+
+# ----------------------------------------------------------------------------
+# SSH detection
+# ----------------------------------------------------------------------------
+
+function ssh_info() {
+    [[ -n "$SSH_CLIENT" || -n "$SSH_TTY" ]] && echo "%F{blue}${ICON_SSH} %f"
+}
+
+# ----------------------------------------------------------------------------
+# Main prompt
+# ----------------------------------------------------------------------------
+
+# Nord Color Palette
+# Polar Night (grays): 0-3
+# Snow Storm (whites): 4-6  
+# Frost (blues/cyans): 7-10
+# Aurora (colors): 11-15
+
+local user_color='%F{109}'     # Nord 9 - Bright blue
+local at_color='%F{241}'       # Nord 3 - Muted gray
+local host_color='%F{139}'     # Nord 15 - Purple
+local dir_color='%F{109}'      # Nord 8 - Teal/cyan
+local prompt_color='%F{167}'   # Nord 11 - Red for error
+
+# Build the prompt
+PROMPT='
+$(ssh_info)${user_color}%n${at_color}@${host_color}%m%f ${dir_color}$(prompt_dir)%f${vcs_info_msg_0_}$(virtualenv_info)$(language_versions)
+%(?.%F{150}.${prompt_color})❯%f '
+
+alias claude="/Users/ngl/.claude/local/claude"
